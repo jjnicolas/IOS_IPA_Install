@@ -152,4 +152,6 @@ We welcome contributions! See the [Developer Guide](./docs/DEVELOPER_GUIDE.md#co
 
 ## License
 
+MIT © Julien Nicolas. See [LICENSE](LICENSE).
+
 This project is designed for iOS development workflows and requires compliance with Apple's developer program terms.

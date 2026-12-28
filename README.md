@@ -32,6 +32,8 @@ make project   # only generate the Xcode project
 
 The Xcode project is generated from [`project.yml`](project.yml) and isn't committed. Change `project.yml` rather than the project's settings in Xcode, or your changes will be lost.
 
+Package versions are pinned in `Package.resolved`. To move to newer ones, run `make update-packages` and commit the result.
+
 ### How it works
 
 Opening an `.ipa` creates a window (`ShellOutputView`) with its own `InstallSession`, which holds the connected devices and one installation per device.

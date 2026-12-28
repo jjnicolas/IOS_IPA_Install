@@ -4,6 +4,7 @@
 #   make run        build Debug and launch the app
 #   make test       run the unit tests
 #   make project    just (re)generate "IOS IPA Install.xcodeproj" from project.yml
+#   make update-packages  move to the newest allowed package versions
 #   make dist-app   build the Release app (Developer ID + hardened runtime) into ./dist
 #   make notarize   notarize + staple the Release app   (NOTARY_PROFILE=<profile>)
 #   make release    notarize, sign the appcast, publish the zip + appcast to the
@@ -24,6 +25,9 @@ SLUG     := IOS-IPA-Install
 DISTDIR  := dist
 APP_PRODUCT := $(DISTDIR)/DerivedData/Build/Products/Release/$(APP_NAME)
 APP := $(DISTDIR)/$(APP_NAME)
+RESOLVED := $(PROJECT)/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+# Fail instead of silently building package versions other than the committed ones.
+PINNED := -onlyUsePackageVersionsFromResolvedFile
 
 # Signing/notarization inputs — supply on the command line so they stay out of
 # the repo, e.g.  make release TEAM=ABCDE12345 NOTARY_PROFILE=my-notary-profile
@@ -39,13 +43,13 @@ DOWNLOAD_URL_PREFIX ?= https://github.com/jjnicolas/IOS-IPA-Install-releases/rel
 # generate_appcast ships with Sparkle; SPM drops it in DerivedData once built.
 GENERATE_APPCAST := $(shell find $(HOME)/Library/Developer/Xcode/DerivedData -name generate_appcast -path '*sparkle*' 2>/dev/null | head -1)
 
-.PHONY: project app run test dist-app notarize release clean
+.PHONY: project app run test update-packages dist-app notarize release clean
 
 project:
 	xcodegen generate
 
 app: project
-	xcodebuild -project "$(PROJECT)" -scheme "$(SCHEME)" \
+	xcodebuild -project "$(PROJECT)" -scheme "$(SCHEME)" $(PINNED) \
 		-configuration Debug -destination 'generic/platform=macOS' build
 
 run: app
@@ -53,15 +57,22 @@ run: app
 		-showBuildSettings 2>/dev/null | awk '/ BUILT_PRODUCTS_DIR =/{d=$$3} END{print d}')/$(APP_NAME)"
 
 test: project
-	xcodebuild -project "$(PROJECT)" -scheme "$(SCHEME)" \
+	xcodebuild -project "$(PROJECT)" -scheme "$(SCHEME)" $(PINNED) \
 		-configuration Debug -destination 'platform=macOS' test
+
+# Commit the changed Package.resolved afterwards.
+update-packages: project
+	rm -f "$(RESOLVED)"
+	xcodebuild -project "$(PROJECT)" -scheme "$(SCHEME)" -resolvePackageDependencies
+	cp "$(RESOLVED)" Package.resolved
+	git diff --stat -- Package.resolved
 
 # Build the Release app (Developer ID + hardened runtime) into ./dist.
 # Inject the team so xcodegen fills DEVELOPMENT_TEAM for the Release config.
 dist-app:
 	@test -n "$(TEAM)" || { echo "Set TEAM=<your Apple Developer Team ID>."; exit 1; }
 	DEVELOPMENT_TEAM=$(TEAM) xcodegen generate
-	xcodebuild -project "$(PROJECT)" -scheme "$(SCHEME)" -configuration Release \
+	xcodebuild -project "$(PROJECT)" -scheme "$(SCHEME)" $(PINNED) -configuration Release \
 		-derivedDataPath $(DISTDIR)/DerivedData -destination 'generic/platform=macOS' clean build
 	rm -rf "$(APP)"
 	cp -R "$(APP_PRODUCT)" "$(APP)"

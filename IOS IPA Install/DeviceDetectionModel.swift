@@ -32,8 +32,10 @@ class DeviceDetectionModel {
     var connectedDevices: [ConnectedDevice] = []
     var isScanning: Bool = false
     var scanError: String?
+    /// True once a scan has finished, whether or not it succeeded
+    private(set) var hasScanned = false
 
-    private let cfgutilPaths = [
+    static let defaultCfgutilPaths = [
         "/usr/local/bin/cfgutil",
         "/usr/bin/cfgutil",
         "/opt/homebrew/bin/cfgutil",
@@ -42,11 +44,20 @@ class DeviceDetectionModel {
         "/Applications/Apple Configurator 2.app/Contents/MacOS/cfgutil"
     ]
 
+    private let cfgutilPaths: [String]
+
+    init(cfgutilPaths: [String] = defaultCfgutilPaths) {
+        self.cfgutilPaths = cfgutilPaths
+    }
+
     func scanForDevices(deviceManager: DeviceStorageManager) async {
-        // Set scanning state immediately on main actor
-        isScanning = true
-        scanError = nil
-        connectedDevices = []
+        // The previous results stay visible while a rescan runs
+        let canStart = await MainActor.run {
+            guard !isScanning else { return false }
+            isScanning = true
+            return true
+        }
+        guard canStart else { return }
 
         do {
             let cfgutilPath = try findCfgutil()
@@ -54,17 +65,21 @@ class DeviceDetectionModel {
             let detectedDevices = try await getConnectedDevices(cfgutilPath: cfgutilPath)
 
             // AUTO-SAVE all detected devices
-            await MainActor.run {
+            // and use the saved records, which carry the user's custom names
+            let savedDevices = await MainActor.run {
                 deviceManager.saveOrUpdateDevices(detectedDevices)
             }
 
-            // Build connected device list (all detected = all connected)
-            let connected = detectedDevices.map { device in
-                ConnectedDevice(deviceInfo: device, isConnected: true)
-            }
+            // Build connected device list (all detected = all connected).
+            // cfgutil's JSON is keyed by device, so sort to keep the order stable between scans.
+            let connected = savedDevices
+                .sorted { ($0.displayName.lowercased(), $0.ecid) < ($1.displayName.lowercased(), $1.ecid) }
+                .map { ConnectedDevice(deviceInfo: $0, isConnected: true) }
 
             await MainActor.run {
                 connectedDevices = connected
+                scanError = nil
+                hasScanned = true
                 isScanning = false
             }
 
@@ -73,6 +88,8 @@ class DeviceDetectionModel {
         } catch {
             await MainActor.run {
                 scanError = error.localizedDescription
+                connectedDevices = []
+                hasScanned = true
                 isScanning = false
             }
             logger.error("Device scan failed: \(error.localizedDescription)")
@@ -214,8 +231,7 @@ class DeviceDetectionModel {
         )
 
         do {
-            _ = try await process.run()
-            return true
+            return try await process.run().isSuccess
         } catch {
             return false
         }

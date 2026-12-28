@@ -31,6 +31,10 @@ struct ShellOutputView: View {
             hasScanned = true
             await detection.scanForDevices(deviceManager: deviceManager)
         }
+        .task {
+            guard url != nil else { return }
+            await session.watchDevices(changes: USBDeviceMonitor.changes(), deviceManager: deviceManager)
+        }
     }
 
     @ViewBuilder
@@ -43,13 +47,13 @@ struct ShellOutputView: View {
             )
         } else if !detection.connectedDevices.isEmpty {
             deviceList
-        } else if detection.isScanning {
+        } else if !detection.hasScanned {
             ProgressView("Looking for devices…")
         } else {
             ContentUnavailableView(
                 "No Devices Found",
                 systemImage: "cable.connector.slash",
-                description: Text("Connect an iPhone or iPad with a USB cable, unlock it and tap Trust, then rescan.")
+                description: Text("Connect an iPhone or iPad with a USB cable, then unlock it and tap Trust. It appears here automatically.")
             )
         }
     }

@@ -32,6 +32,8 @@ class DeviceDetectionModel {
     var connectedDevices: [ConnectedDevice] = []
     var isScanning: Bool = false
     var scanError: String?
+    /// True once a scan has finished, whether or not it succeeded
+    private(set) var hasScanned = false
 
     static let defaultCfgutilPaths = [
         "/usr/local/bin/cfgutil",
@@ -50,10 +52,12 @@ class DeviceDetectionModel {
 
     func scanForDevices(deviceManager: DeviceStorageManager) async {
         // The previous results stay visible while a rescan runs
-        await MainActor.run {
+        let canStart = await MainActor.run {
+            guard !isScanning else { return false }
             isScanning = true
-            scanError = nil
+            return true
         }
+        guard canStart else { return }
 
         do {
             let cfgutilPath = try findCfgutil()
@@ -74,6 +78,8 @@ class DeviceDetectionModel {
 
             await MainActor.run {
                 connectedDevices = connected
+                scanError = nil
+                hasScanned = true
                 isScanning = false
             }
 
@@ -83,6 +89,7 @@ class DeviceDetectionModel {
             await MainActor.run {
                 scanError = error.localizedDescription
                 connectedDevices = []
+                hasScanned = true
                 isScanning = false
             }
             logger.error("Device scan failed: \(error.localizedDescription)")

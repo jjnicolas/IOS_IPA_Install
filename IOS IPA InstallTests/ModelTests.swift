@@ -203,3 +203,89 @@ struct InstallSessionTests {
         #expect(session.installation(for: bad)?.lastError != nil)
     }
 }
+
+@Suite("Automatic detection", .timeLimit(.minutes(1)))
+@MainActor
+struct AutomaticDetectionTests {
+    /// Lists one device only while the file "plugged" exists; installs take a moment.
+    private func makeFixture() throws -> Fixture {
+        let device = #""a":{"ECID":"\#(testECID)","UDID":"a","name":"Test"}"#
+        return try Fixture(script: """
+        dir="$(dirname "$0")"
+        case "$*" in
+        *install-app*) sleep 0.5; exit 0;;
+        esac
+        [ -f "$dir/plugged" ] && d='\(device)'
+        echo "{\\"Command\\":\\"list\\",\\"Type\\":\\"CommandOutput\\",\\"Devices\\":[],\\"Output\\":{$d}}"
+        """)
+    }
+
+    private func wait(until condition: () -> Bool) async throws {
+        while !condition() {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    @Test("Devices appear and disappear as they are plugged in and unplugged")
+    func followsChanges() async throws {
+        let fixture = try makeFixture()
+        let plugged = fixture.directory.appending(path: "plugged")
+        let session = InstallSession(cfgutilPaths: [fixture.cfgutil.path])
+        let manager = DeviceStorageManager(defaults: fixture.defaults)
+        let (changes, usb) = AsyncStream.makeStream(of: Void.self)
+        let watcher = Task {
+            await session.watchDevices(changes: changes, deviceManager: manager, rescanDelays: [.zero, .milliseconds(100)])
+        }
+        defer { watcher.cancel() }
+
+        try Data().write(to: plugged)
+        usb.yield()
+        try await wait { session.detection.connectedDevices.count == 1 }
+
+        try FileManager.default.removeItem(at: plugged)
+        usb.yield()
+        try await wait { session.detection.connectedDevices.isEmpty }
+    }
+
+    @Test("A device that becomes ready late is found by a follow-up scan")
+    func findsLateDevice() async throws {
+        let fixture = try makeFixture()
+        let session = InstallSession(cfgutilPaths: [fixture.cfgutil.path])
+        let manager = DeviceStorageManager(defaults: fixture.defaults)
+        let (changes, usb) = AsyncStream.makeStream(of: Void.self)
+        let watcher = Task {
+            await session.watchDevices(changes: changes, deviceManager: manager, rescanDelays: [.zero, .milliseconds(300)])
+        }
+        defer { watcher.cancel() }
+
+        usb.yield()
+        try await wait { session.detection.hasScanned }
+        #expect(session.detection.connectedDevices.isEmpty)
+
+        // No further USB change, as when the user taps Trust
+        try Data().write(to: fixture.directory.appending(path: "plugged"))
+        try await wait { session.detection.connectedDevices.count == 1 }
+    }
+
+    @Test("Scanning waits until a running install has finished")
+    func waitsForInstall() async throws {
+        let fixture = try makeFixture()
+        let session = InstallSession(cfgutilPaths: [fixture.cfgutil.path])
+        let manager = DeviceStorageManager(defaults: fixture.defaults)
+        let (changes, usb) = AsyncStream.makeStream(of: Void.self)
+        let watcher = Task {
+            await session.watchDevices(changes: changes, deviceManager: manager, rescanDelays: [.zero])
+        }
+        defer { watcher.cancel() }
+
+        let install = Task { await session.install(fixture.ipa, on: DeviceInfo(name: "Test", ecid: testECID)) }
+        try await wait { session.isInstalling }
+        usb.yield()
+        while session.isInstalling {
+            #expect(!session.detection.isScanning && !session.detection.hasScanned)
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        await install.value
+        try await wait { session.detection.hasScanned }
+    }
+}

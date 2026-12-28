@@ -107,6 +107,7 @@ DocumentGroup(viewing: IPADocument.self) { fileConfig in
 - **DeviceDetectionModel**: Async device scanning with JSON/legacy parsing
 - **DeviceTypeMapper**: Maps device codes (iPhone14,2) to friendly names (iPhone 13 Pro)
 - **IPAInfo & IPAHeaderView**: App icon, name and version read from the IPA
+- **USBDeviceMonitor**: Rescans when a device is plugged in or unplugged
 - **InstallSession**: Connected devices and one installation per device
 - **DeviceInstallRow**: Per-device install button, status and log
 - **ProcessModel**: Business logic, cfgutil execution, and smart success detection

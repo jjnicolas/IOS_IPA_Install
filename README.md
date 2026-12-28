@@ -1,161 +1,66 @@
-# iOS IPA Install
+# IOS IPA Install
 
-A macOS application for installing iOS Package Archive (.ipa) files to development devices using Apple's `cfgutil` command-line tool. Features automatic device detection and friendly device names - just like Apple Configurator.
+A macOS app for installing `.ipa` files on iPhones and iPads connected by USB. It's a graphical front end for `cfgutil`, the command-line tool included with Apple Configurator.
 
-## 📚 Complete Documentation
+- Shows the app's icon, name and version before you install
+- Detects devices as you plug them in and unplug them
+- Installs on one device or on all of them at once
+- Shows progress, the result and the full log for each device, with retry and cancel
+- Remembers your devices and lets you give them custom names
+- Updates itself with [Sparkle](https://sparkle-project.org)
 
-**Comprehensive documentation is available in the [docs](./docs/) directory:**
+## Use it
 
-- 📋 **[Technical Architecture](./docs/TECHNICAL_ARCHITECTURE.md)** - System design and architecture patterns
-- 🔧 **[API Documentation](./docs/API_DOCUMENTATION.md)** - Complete code reference and API guide
-- 👥 **[User Guide](./docs/USER_GUIDE.md)** - Installation, setup, and usage instructions
-- 🛠 **[Developer Guide](./docs/DEVELOPER_GUIDE.md)** - Contributing and development information
-- 🚀 **[Build & Deployment](./docs/BUILD_DEPLOYMENT.md)** - Build, signing, and distribution guide
+You need macOS 15 or later and [Apple Configurator](https://apps.apple.com/app/apple-configurator/id1037126344) from the Mac App Store.
 
-## Quick Start
+1. Download the app from the [releases page](https://github.com/jjnicolas/IOS-IPA-Install-releases/releases/latest).
+2. Right-click an `.ipa` file and choose **Open With > IOS IPA Install**.
+3. Connect your device and click **Install**.
 
-### For Users
-1. Install Apple Configurator 2 from Mac App Store
-2. Connect your iOS device via USB
-3. Right-click any .ipa file → "Open with iOS IPA Install"
-4. Your device appears automatically with its model name (e.g., "iPhone 13 Pro")
-5. Click "Install" - done!
+See the [User Guide](docs/USER_GUIDE.md) for more, including troubleshooting.
 
-**That's it!** No manual ECID entry or device configuration needed. Devices are auto-discovered and saved for future use.
+## Build it
 
-### For Developers
-The Xcode project is generated from [`project.yml`](project.yml) with [XcodeGen](https://github.com/yonaskolb/XcodeGen) — it is **not** committed.
+You need Xcode 16 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen). Debug builds are ad hoc signed, so no Apple developer account is needed.
+
 ```bash
-brew install xcodegen        # one-time
-git clone <repository-url>
-cd IOS_IPA_Install
-make app                     # generate the project and build a Debug app
-make run                     # build + launch
-make test                    # run the unit tests
+brew install xcodegen
+make run       # build and launch
+make test      # run the unit tests
+make project   # only generate the Xcode project
 ```
-Or run `make project` to just generate `IOS IPA Install.xcodeproj`, then open it in Xcode.
+
+The Xcode project is generated from [`project.yml`](project.yml) and isn't committed. Change `project.yml` rather than the project's settings in Xcode, or your changes will be lost.
+
+### How it works
+
+Opening an `.ipa` creates a window (`ShellOutputView`) with its own `InstallSession`, which holds the connected devices and one installation per device.
+
+| File | Role |
+|---|---|
+| `InstallSession` | Devices and installations for one window |
+| `DeviceDetectionModel` | Lists connected devices with `cfgutil list` |
+| `USBDeviceMonitor` | Triggers a rescan when an Apple USB device is plugged in or unplugged |
+| `ProcessModel` | Runs `cfgutil install-app`; the exit code decides success or failure |
+| `IPAInfo`, `ZipReader` | Read the app's name, version and icon straight from the IPA |
+| `DeviceInfo` | A saved device, and the store shared by all windows |
+| `DeviceTypeMapper` | Turns identifiers such as `iPhone16,1` into model names |
+| `UpdaterModel` | Sparkle updates |
+
+The app isn't sandboxed, because it has to run `cfgutil`. The tests replace `cfgutil` with a small shell script, so they don't need a device.
 
 ### Release
 
-Signed, notarized, Sparkle-updating direct distribution:
+1. Raise `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `project.yml`.
+2. Write the release notes in `ReleaseNotes/<version>.html`, as an HTML fragment without a `DOCTYPE` or `<body>`.
+3. Commit, then run this from `main`:
 
 ```bash
 make release TEAM=<your-team-id> NOTARY_PROFILE=<your-notarytool-keychain-profile>
 ```
 
-This builds the Release app (Developer ID + hardened runtime), notarizes and staples it,
-generates an EdDSA-signed [Sparkle](https://sparkle-project.org) appcast, then publishes the
-zip and `appcast.xml` as assets on the public `IOS-IPA-Install-releases` GitHub release
-(marked `--latest`, which is what `SUFeedURL` points at) and tags this repo. See the
-[`Makefile`](Makefile) for the individual `dist-app` / `notarize` steps.
-
-One-time setup: create the public releases repo with an initial commit —
-`gh repo create jjnicolas/IOS-IPA-Install-releases --public --add-readme`.
-
-## Key Features
-
-### v1.1.0 - Automatic Device Detection 🆕
-- **🔍 Zero-Configuration Discovery**: Devices auto-appear when connected - no manual ECID entry required
-- **📱 Friendly Model Names**: See "iPhone 13 Pro" or "iPad Air" instead of cryptic device codes
-- **💾 Auto-Save Devices**: Detected devices automatically save for future use
-- **🏷️ Custom Device Names**: Optional aliases override auto-detected names
-- **✅ Smart Status Detection**: Accurate success/failure detection based on cfgutil output
-- **📊 Rich Metadata Display**: Shows device model, system name, UDID, and last seen time
-- **🔄 Backward Compatible**: Seamlessly migrates v1.0.0 device configurations
-
-### Core Features
-- **🎯 Right-Click Installation**: Context menu integration for any .ipa file in Finder
-- **🪟 Single Window**: Status, retry, cancel and log for each device in one place
-- **⚡ Real-time Output**: Live installation progress and status updates
-- **🛡 Error Handling**: Comprehensive error detection with clear guidance
-- **⚙️ Settings Management**: Full CRUD operations for device configurations
-- **🌐 Multi-Device Support**: Install to multiple devices simultaneously
-- **🔄 Automatic Updates**: Built-in [Sparkle](https://sparkle-project.org) updater with a "Check for Updates…" menu command
-
-## System Requirements
-
-- **macOS**: 15.0 (Sequoia) or later
-- **Tools**: Apple Configurator 2 (provides cfgutil)
-- **Hardware**: iOS development device with USB connection
-- **Development**: Xcode 15+, Swift 5.9+, and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`)
-
-## Technology Stack
-
-- **SwiftUI**: Modern declarative UI framework
-- **Swift 5.9+**: Async/await concurrency and Observable pattern
-- **[Coquille](https://github.com/alexrozanski/Coquille)**: Modern process execution library
-- **cfgutil**: Apple's device management command-line tool
-
-## Architecture Overview
-
-Built with modern SwiftUI document-based architecture:
-
-```swift
-@Observable
-class ProcessModel {
-    // Real-time process management with async/await
-}
-
-DocumentGroup(viewing: IPADocument.self) { fileConfig in
-    ShellOutputView(url: fileConfig.fileURL)
-}
-```
-
-**Core Components:**
-- **IPADocument**: File association and document handling
-- **DeviceInfo & DeviceStorageManager**: Multi-device storage with auto-save support
-- **DeviceDetectionModel**: Async device scanning with JSON/legacy parsing
-- **DeviceTypeMapper**: Maps device codes (iPhone14,2) to friendly names (iPhone 13 Pro)
-- **IPAInfo & IPAHeaderView**: App icon, name and version read from the IPA
-- **USBDeviceMonitor**: Rescans when a device is plugged in or unplugged
-- **InstallSession**: Connected devices and one installation per device
-- **DeviceInstallRow**: Per-device install button, status and log
-- **ProcessModel**: Business logic, cfgutil execution, and smart success detection
-- **ShellOutputView**: Device detection panel with auto-discovery
-- **SettingsView**: Multi-device CRUD with auto-detected device badges
-
-## Quick Example
-
-### Automatic Workflow (v1.1.0+)
-Just plug in your device and open an IPA file - that's it! The app will:
-1. Auto-detect your device ("iPhone 13 Pro" @ ECID 0x1234567890ABCD)
-2. Show it with a green indicator
-3. Auto-save it for future use
-4. Let you customize the name in Settings if desired
-
-### Manual Configuration (Optional)
-You can still manually add devices if needed:
-
-**ECID Format:**
-```
-Format: 0x[13-16 hex digits]
-Example: 0x1234567890ABCD
-```
-
-**Find ECID:**
-- Run `cfgutil list` with the device connected
-- Apple Configurator 2 → Device Information
-- Xcode → Devices and Simulators
-
-Manual entry is useful for pre-configuring devices before they're connected or adding custom aliases.
-
-## Support
-
-- 📖 **Documentation**: Comprehensive guides in [./docs/](./docs/)
-- 🐛 **Issues**: Use GitHub Issues for bug reports
-- 💡 **Features**: Feature requests welcome via GitHub Issues
-- 🔧 **Troubleshooting**: See [User Guide](./docs/USER_GUIDE.md#troubleshooting)
-
-## Contributing
-
-We welcome contributions! See the [Developer Guide](./docs/DEVELOPER_GUIDE.md#contributing-guidelines) for:
-- Development environment setup
-- Code style and standards
-- Testing requirements
-- Pull request process
+This builds, signs and notarizes the app, publishes it with a signed update feed to the public `IOS-IPA-Install-releases` repo, and tags this one. It needs a Developer ID certificate, a saved `notarytool` profile, the Sparkle signing key and the GitHub CLI. See the [`Makefile`](Makefile) for the separate steps.
 
 ## License
 
 MIT © Julien Nicolas. See [LICENSE](LICENSE).
-
-This project is designed for iOS development workflows and requires compliance with Apple's developer program terms.

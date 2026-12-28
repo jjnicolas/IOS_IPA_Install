@@ -17,7 +17,7 @@ struct ShellOutputView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            IPAHeaderView(url: url)
             Divider()
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -31,21 +31,6 @@ struct ShellOutputView: View {
             hasScanned = true
             await detection.scanForDevices(deviceManager: deviceManager)
         }
-    }
-
-    private var header: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "shippingbox")
-                .font(.title)
-                .foregroundStyle(.tint)
-                .accessibilityHidden(true)
-            Text(url?.lastPathComponent ?? "No IPA file")
-                .font(.headline)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer()
-        }
-        .padding()
     }
 
     @ViewBuilder

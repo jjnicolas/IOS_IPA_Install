@@ -103,7 +103,9 @@ targets:
       - path: "IOS IPA Install/DeviceInfo.swift"
       - path: "IOS IPA Install/DeviceTypeMapper.swift"
       - path: "IOS IPA Install/InstallSession.swift"
+      - path: "IOS IPA Install/IPAInfo.swift"
       - path: "IOS IPA Install/ProcessModel.swift"
+      - path: "IOS IPA Install/ZipReader.swift"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.jn.IOS-IPA-InstallTests

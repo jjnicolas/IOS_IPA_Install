@@ -4,19 +4,20 @@ import Testing
 private let testECID = "0x1234567890ABCD"
 
 /// A temporary directory holding a fake `cfgutil` shell script and an empty .ipa,
-/// plus an isolated UserDefaults suite. Everything is removed on deinit.
+/// plus isolated UserDefaults. Everything is removed on deinit.
 private final class Fixture {
     let directory: URL
     let ipa: URL
     let cfgutil: URL
     let defaults: UserDefaults
-    private let suiteName = "IPAInstallTests-\(UUID().uuidString)"
 
     init(script: String = "exit 0") throws {
-        directory = FileManager.default.temporaryDirectory.appending(path: suiteName)
+        directory = FileManager.default.temporaryDirectory.appending(path: "IPAInstallTests-\(UUID().uuidString)")
         ipa = directory.appending(path: "Test.ipa")
         cfgutil = directory.appending(path: "cfgutil")
-        defaults = try #require(UserDefaults(suiteName: suiteName))
+        // A path keeps the preferences file in this directory. A plain suite name would
+        // leave an empty file in ~/Library/Preferences after every test.
+        defaults = try #require(UserDefaults(suiteName: directory.appending(path: "defaults").path))
 
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try Data().write(to: ipa)
@@ -25,7 +26,6 @@ private final class Fixture {
     }
 
     deinit {
-        defaults.removePersistentDomain(forName: suiteName)
         try? FileManager.default.removeItem(at: directory)
     }
 

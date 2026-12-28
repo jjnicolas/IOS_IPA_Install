@@ -68,6 +68,9 @@ targets:
         LD_RUNPATH_SEARCH_PATHS:
           - "$(inherited)"
           - "@executable_path/../Frameworks"
+    scheme:
+      testTargets:
+        - IOS IPA InstallTests
     dependencies:
       - package: Coquille
       - package: Sparkle
@@ -88,3 +91,22 @@ targets:
           sign "$V/Autoupdate"
           sign "$V/Updater.app"
           sign "$FW"
+
+  # Compiles the model files directly instead of being hosted by the app, so
+  # running tests doesn't launch the UI or the Sparkle updater.
+  IOS IPA InstallTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: "IOS IPA InstallTests"
+      - path: "IOS IPA Install/DeviceDetectionModel.swift"
+      - path: "IOS IPA Install/DeviceInfo.swift"
+      - path: "IOS IPA Install/DeviceTypeMapper.swift"
+      - path: "IOS IPA Install/InstallSession.swift"
+      - path: "IOS IPA Install/ProcessModel.swift"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jn.IOS-IPA-InstallTests
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - package: Coquille

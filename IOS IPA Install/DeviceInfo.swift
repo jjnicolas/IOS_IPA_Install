@@ -3,6 +3,7 @@ import SwiftUI
 
 struct DeviceInfo: Identifiable, Codable, Equatable {
     let id: UUID
+    /// User's custom name; empty when none is set (see `displayName`)
     var name: String
     var ecid: String
 
@@ -34,6 +35,11 @@ struct DeviceInfo: Identifiable, Codable, Equatable {
         return DeviceTypeMapper.friendlyName(for: deviceType)
     }
 
+    /// SF Symbol matching the device family
+    var iconName: String {
+        deviceType?.contains("iPad") == true ? "ipad" : "iphone"
+    }
+
     init(id: UUID = UUID(),
          name: String,
          ecid: String,
@@ -56,19 +62,21 @@ struct DeviceInfo: Identifiable, Codable, Equatable {
 @Observable
 class DeviceStorageManager {
     private let storageKey = "SavedDevices"
+    private let defaults: UserDefaults
     var devices: [DeviceInfo] = []
 
-    init() {
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         loadDevices()
     }
 
     func loadDevices() {
-        if let data = UserDefaults.standard.data(forKey: storageKey),
+        if let data = defaults.data(forKey: storageKey),
            let decoded = try? JSONDecoder().decode([DeviceInfo].self, from: data) {
             devices = decoded
         } else {
             // Migration: Check if old single ECID exists
-            if let oldECID = UserDefaults.standard.string(forKey: "Phone_ECID"),
+            if let oldECID = defaults.string(forKey: "Phone_ECID"),
                !oldECID.isEmpty,
                isValidECID(oldECID) {
                 devices = [DeviceInfo(name: "My iPhone", ecid: oldECID)]
@@ -79,7 +87,7 @@ class DeviceStorageManager {
 
     func saveDevices() {
         if let encoded = try? JSONEncoder().encode(devices) {
-            UserDefaults.standard.set(encoded, forKey: storageKey)
+            defaults.set(encoded, forKey: storageKey)
         }
     }
 
@@ -111,10 +119,19 @@ class DeviceStorageManager {
 
     /// Auto-save or update a detected device
     /// Preserves user's custom name while updating auto-detected metadata
-    func saveOrUpdateDevice(_ detectedDevice: DeviceInfo) {
+    /// - Returns: the saved record
+    @discardableResult
+    func saveOrUpdateDevice(_ detectedDevice: DeviceInfo) -> DeviceInfo {
+        let saved: DeviceInfo
         if let existingIndex = devices.firstIndex(where: { $0.ecid.lowercased() == detectedDevice.ecid.lowercased() }) {
             // Device exists - update metadata, preserve user's custom name
             var existing = devices[existingIndex]
+
+            // Earlier versions stored the system name as if it were a custom one.
+            // Clear it so the display name follows the device when it is renamed.
+            if existing.name == existing.systemName || existing.name == "My iPhone" {
+                existing.name = ""
+            }
 
             // Update auto-detected fields
             existing.udid = detectedDevice.udid
@@ -123,27 +140,21 @@ class DeviceStorageManager {
             existing.locationID = detectedDevice.locationID
             existing.lastSeen = detectedDevice.lastSeen
 
-            // Only update name if user hasn't set a custom one
-            if existing.name.isEmpty || existing.name == "My iPhone" {
-                existing.name = detectedDevice.systemName ?? ""
-            }
-
             devices[existingIndex] = existing
+            saved = existing
         } else {
-            // New device - add it with system name as default
-            var newDevice = detectedDevice
-            newDevice.name = detectedDevice.systemName ?? "My Device"
-            devices.append(newDevice)
+            devices.append(detectedDevice)
+            saved = detectedDevice
         }
 
         saveDevices()
+        return saved
     }
 
     /// Batch save or update multiple detected devices
-    func saveOrUpdateDevices(_ detectedDevices: [DeviceInfo]) {
-        for device in detectedDevices {
-            saveOrUpdateDevice(device)
-        }
+    @discardableResult
+    func saveOrUpdateDevices(_ detectedDevices: [DeviceInfo]) -> [DeviceInfo] {
+        detectedDevices.map { saveOrUpdateDevice($0) }
     }
 
     private func isValidECID(_ ecid: String) -> Bool {

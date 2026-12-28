@@ -31,6 +31,7 @@ git clone <repository-url>
 cd IOS_IPA_Install
 make app                     # generate the project and build a Debug app
 make run                     # build + launch
+make test                    # run the unit tests
 ```
 Or run `make project` to just generate `IOS IPA Install.xcodeproj`, then open it in Xcode.
 
@@ -39,7 +40,7 @@ Or run `make project` to just generate `IOS IPA Install.xcodeproj`, then open it
 Signed, notarized, Sparkle-updating direct distribution:
 
 ```bash
-make release NOTARY_PROFILE=<your-notarytool-keychain-profile>
+make release TEAM=<your-team-id> NOTARY_PROFILE=<your-notarytool-keychain-profile>
 ```
 
 This builds the Release app (Developer ID + hardened runtime), notarizes and staples it,
@@ -64,7 +65,7 @@ One-time setup: create the public releases repo with an initial commit —
 
 ### Core Features
 - **🎯 Right-Click Installation**: Context menu integration for any .ipa file in Finder
-- **🪟 Per-Device Windows**: Dedicated installation window for each device
+- **🪟 Single Window**: Status, retry, cancel and log for each device in one place
 - **⚡ Real-time Output**: Live installation progress and status updates
 - **🛡 Error Handling**: Comprehensive error detection with clear guidance
 - **⚙️ Settings Management**: Full CRUD operations for device configurations
@@ -105,7 +106,8 @@ DocumentGroup(viewing: IPADocument.self) { fileConfig in
 - **DeviceInfo & DeviceStorageManager**: Multi-device storage with auto-save support
 - **DeviceDetectionModel**: Async device scanning with JSON/legacy parsing
 - **DeviceTypeMapper**: Maps device codes (iPhone14,2) to friendly names (iPhone 13 Pro)
-- **DeviceSelectionView**: Per-device installation interface with rich metadata
+- **InstallSession**: Connected devices and one installation per device
+- **DeviceInstallRow**: Per-device install button, status and log
 - **ProcessModel**: Business logic, cfgutil execution, and smart success detection
 - **ShellOutputView**: Device detection panel with auto-discovery
 - **SettingsView**: Multi-device CRUD with auto-detected device badges
@@ -129,7 +131,7 @@ Example: 0x1234567890ABCD
 ```
 
 **Find ECID:**
-- iOS Settings → General → About → ECID
+- Run `cfgutil list` with the device connected
 - Apple Configurator 2 → Device Information
 - Xcode → Devices and Simulators
 

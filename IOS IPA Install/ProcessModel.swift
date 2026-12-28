@@ -28,6 +28,7 @@ enum ProcessError: LocalizedError {
     }
 }
 
+@MainActor
 @Observable
 class ProcessModel {
     var output: String = ""
@@ -35,7 +36,7 @@ class ProcessModel {
     var lastError: ProcessError?
     var installationSucceeded: Bool = false
 
-    private let cfgutilPaths = [
+    nonisolated static let defaultCfgutilPaths = [
         "/usr/local/bin/cfgutil",
         "/usr/bin/cfgutil",
         "/opt/homebrew/bin/cfgutil",
@@ -44,45 +45,55 @@ class ProcessModel {
         "/Applications/Apple Configurator 2.app/Contents/MacOS/cfgutil"
     ]
 
+    private let cfgutilPaths: [String]
+
+    init(cfgutilPaths: [String] = defaultCfgutilPaths) {
+        self.cfgutilPaths = cfgutilPaths
+    }
+
+    @ObservationIgnored private var cancellationHandle: ProcessCancellationHandle?
+    @ObservationIgnored private var isCancelled = false
+
     func process(url: URL, ecid: String) async {
-        await MainActor.run {
-            isProcessing = true
-            lastError = nil
-            installationSucceeded = false
-            output = "Preparing installation...\n\n"
-        }
+        isProcessing = true
+        isCancelled = false
+        lastError = nil
+        installationSucceeded = false
+        output = "Preparing installation...\n\n"
+        defer { isProcessing = false }
 
         do {
             try validateInputs(url: url, ecid: ecid)
 
             let cfgutilPath = try findCfgutil()
-            await updateOutput("Found cfgutil at: \(cfgutilPath)\n")
+            updateOutput("Found cfgutil at: \(cfgutilPath)\n")
+            updateOutput("Installing \(url.lastPathComponent) on device \(ecid)...\n\n")
 
-            await updateOutput("Installing \(url.lastPathComponent) on device \(ecid)...\n\n")
+            let status = await runInstallation(cfgutilPath: cfgutilPath, url: url, ecid: ecid)
 
-            let success = try await runInstallation(cfgutilPath: cfgutilPath, url: url, ecid: ecid)
-
-            await MainActor.run {
-                installationSucceeded = success
-            }
-
-            if success {
-                await updateOutput("\n✅ Installation completed successfully!")
+            if status.isSuccess {
+                installationSucceeded = true
+                updateOutput("\n✅ Installation completed successfully!")
+            } else if isCancelled {
+                updateOutput("\nInstallation cancelled.\n")
             } else {
-                throw ProcessError.installationFailed("Installation process completed but did not succeed. Check output for details.")
+                let code = status.errorCode ?? 1
+                throw ProcessError.installationFailed("cfgutil exited with code \(code). Check the log for details.")
             }
-
         } catch let error as ProcessError {
-            await handleError(error)
+            handleError(error)
         } catch {
-            await handleError(.installationFailed(error.localizedDescription))
-        }
-
-        await MainActor.run {
-            isProcessing = false
+            handleError(.installationFailed(error.localizedDescription))
         }
     }
-    
+
+    /// Interrupts the running cfgutil process; `process` then returns without an error.
+    func cancel() {
+        guard isProcessing else { return }
+        isCancelled = true
+        cancellationHandle?.cancel()
+    }
+
     private func validateInputs(url: URL, ecid: String) throws {
         guard isValidECID(ecid) else {
             throw ProcessError.invalidECID(ecid)
@@ -113,79 +124,36 @@ class ProcessModel {
         throw ProcessError.cfgutilNotFound
     }
 
-    private func runInstallation(cfgutilPath: String, url: URL, ecid: String) async throws -> Bool {
+    /// A non-zero exit is reported through the returned status.
+    private func runInstallation(cfgutilPath: String, url: URL, ecid: String) async -> Coquille.Process.Status {
         let path = url.path(percentEncoded: false)
         logger.info("Installing \(path) to device \(ecid)")
 
-        var capturedOutput: String = ""
-
+        // Coquille calls these handlers on background queues
+        let appendOutput: @Sendable (String) -> Void = { text in
+            Task { @MainActor in self.updateOutput(text) }
+        }
         let process = Process(
             command: .init(cfgutilPath, arguments: ["--ecid", ecid, "install-app", path]),
-            stdout: { stdout in
-                capturedOutput += stdout
-                Task { await self.updateOutput(stdout) }
-            },
-            stderr: { stderr in
-                capturedOutput += stderr
-                Task { await self.updateOutput(stderr) }
-            }
+            stdout: appendOutput,
+            stderr: appendOutput
         )
 
-        do {
-            _ = try await process.run()
-
-            // Process completed without throwing (exit code 0)
-            // Check output for error indicators
-            let outputLower = capturedOutput.lowercased()
-            let errorIndicators = [
-                "error:",
-                "failed",
-                "could not install",
-                "installation failed",
-                "unable to install",
-                "not found",
-                "denied",
-                "rejected"
-            ]
-
-            for indicator in errorIndicators {
-                if outputLower.contains(indicator) {
-                    return false
-                }
+        defer { cancellationHandle = nil }
+        return await withCheckedContinuation { continuation in
+            cancellationHandle = process.run { @Sendable status in
+                continuation.resume(returning: status)
             }
-
-            // Check for success indicators
-            let successIndicators = [
-                "installed",
-                "complete",
-                "success"
-            ]
-
-            for indicator in successIndicators {
-                if outputLower.contains(indicator) {
-                    return true
-                }
-            }
-
-            // If no clear indicators, assume success if exit code was 0
-            return true
-
-        } catch {
-            throw ProcessError.installationFailed(error.localizedDescription)
         }
     }
-    
-    private func updateOutput(_ text: String) async {
-        await MainActor.run {
-            output += text
-        }
+
+    private func updateOutput(_ text: String) {
+        output += text
     }
-    
-    private func handleError(_ error: ProcessError) async {
-        await MainActor.run {
-            lastError = error
-            output += "\n❌ \(error.localizedDescription)\n"
-        }
+
+    private func handleError(_ error: ProcessError) {
+        lastError = error
+        output += "\n❌ \(error.localizedDescription)\n"
         logger.error("\(error.localizedDescription)")
     }
 }

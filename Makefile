@@ -2,6 +2,7 @@
 #
 #   make app        generate the project + build a Debug app (ad-hoc) for local runs
 #   make run        build Debug and launch the app
+#   make test       run the unit tests
 #   make project    just (re)generate "IOS IPA Install.xcodeproj" from project.yml
 #   make dist-app   build the Release app (Developer ID + hardened runtime) into ./dist
 #   make notarize   notarize + staple the Release app   (NOTARY_PROFILE=<profile>)
@@ -38,7 +39,7 @@ DOWNLOAD_URL_PREFIX ?= https://github.com/jjnicolas/IOS-IPA-Install-releases/rel
 # generate_appcast ships with Sparkle; SPM drops it in DerivedData once built.
 GENERATE_APPCAST := $(shell find $(HOME)/Library/Developer/Xcode/DerivedData -name generate_appcast -path '*sparkle*' 2>/dev/null | head -1)
 
-.PHONY: project app run dist-app notarize release clean
+.PHONY: project app run test dist-app notarize release clean
 
 project:
 	xcodegen generate
@@ -50,6 +51,10 @@ app: project
 run: app
 	open "$$(xcodebuild -project "$(PROJECT)" -scheme "$(SCHEME)" -configuration Debug \
 		-showBuildSettings 2>/dev/null | awk '/ BUILT_PRODUCTS_DIR =/{d=$$3} END{print d}')/$(APP_NAME)"
+
+test: project
+	xcodebuild -project "$(PROJECT)" -scheme "$(SCHEME)" \
+		-configuration Debug -destination 'platform=macOS' test
 
 # Build the Release app (Developer ID + hardened runtime) into ./dist.
 # Inject the team so xcodegen fills DEVELOPMENT_TEAM for the Release config.
@@ -76,12 +81,14 @@ notarize: dist-app
 release: notarize
 	@test -n "$(GENERATE_APPCAST)" || { echo "generate_appcast not found — run 'make app' once to resolve Sparkle."; exit 1; }
 	@command -v gh >/dev/null 2>&1 || { echo "gh CLI required to publish."; exit 1; }
+	@set -e; \
 	V=$$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$(APP)/Contents/Info.plist"); \
 	REL="$(DISTDIR)/appcast"; rm -rf "$$REL"; mkdir -p "$$REL"; \
 	ditto -c -k --keepParent "$(APP)" "$$REL/$(SLUG)-$$V.zip"; \
 	NOTES="ReleaseNotes/$$V.html"; \
 	if [ -f "$$NOTES" ]; then cp "$$NOTES" "$$REL/$(SLUG)-$$V.html"; fi; \
 	"$(GENERATE_APPCAST)" --download-url-prefix "$(DOWNLOAD_URL_PREFIX)" "$$REL"; \
+	test -f "$$REL/appcast.xml" || { echo "generate_appcast produced no appcast.xml."; exit 1; }; \
 	if gh release view "v$$V" --repo $(RELEASES_GH_REPO) >/dev/null 2>&1; then \
 	  gh release upload "v$$V" "$$REL/$(SLUG)-$$V.zip" "$$REL/appcast.xml" --repo $(RELEASES_GH_REPO) --clobber; \
 	else \
@@ -93,7 +100,9 @@ release: notarize
 	if git rev-parse -q --verify "refs/tags/v$$V" >/dev/null; then \
 	  echo "Tag v$$V already exists in this repo — skipping."; \
 	else \
-	  git tag -a "v$$V" -m "IOS IPA Install $$V" && git push -q origin "v$$V" && echo "Tagged v$$V."; \
+	  git tag -a "v$$V" -m "IOS IPA Install $$V"; \
+	  git push -q origin "v$$V"; \
+	  echo "Tagged v$$V."; \
 	fi
 
 clean:

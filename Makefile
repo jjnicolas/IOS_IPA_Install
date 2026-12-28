@@ -78,6 +78,8 @@ notarize: dist-app
 # Notarize, generate the EdDSA-signed appcast, then publish the versioned zip +
 # appcast.xml as assets on the IOS-IPA-Install-releases GitHub release (marked
 # --latest, so SUFeedURL resolves to it), and tag this repo vX.Y.
+# ReleaseNotes/<version>.html, if present, is used for the update window and the
+# GitHub release page. Keep it a fragment (no DOCTYPE or body) so Sparkle embeds it.
 release: notarize
 	@test -n "$(GENERATE_APPCAST)" || { echo "generate_appcast not found — run 'make app' once to resolve Sparkle."; exit 1; }
 	@command -v gh >/dev/null 2>&1 || { echo "gh CLI required to publish."; exit 1; }
@@ -86,7 +88,11 @@ release: notarize
 	REL="$(DISTDIR)/appcast"; rm -rf "$$REL"; mkdir -p "$$REL"; \
 	ditto -c -k --keepParent "$(APP)" "$$REL/$(SLUG)-$$V.zip"; \
 	NOTES="ReleaseNotes/$$V.html"; \
-	if [ -f "$$NOTES" ]; then cp "$$NOTES" "$$REL/$(SLUG)-$$V.html"; fi; \
+	if [ -f "$$NOTES" ]; then \
+	  cp "$$NOTES" "$$REL/$(SLUG)-$$V.html"; set -- --notes-file "$$NOTES"; \
+	else \
+	  set -- --notes "IOS IPA Install $$V"; \
+	fi; \
 	"$(GENERATE_APPCAST)" --download-url-prefix "$(DOWNLOAD_URL_PREFIX)" "$$REL"; \
 	test -f "$$REL/appcast.xml" || { echo "generate_appcast produced no appcast.xml."; exit 1; }; \
 	if gh release view "v$$V" --repo $(RELEASES_GH_REPO) >/dev/null 2>&1; then \
@@ -94,7 +100,7 @@ release: notarize
 	else \
 	  gh release create "v$$V" "$$REL/$(SLUG)-$$V.zip" "$$REL/appcast.xml" \
 	    --repo $(RELEASES_GH_REPO) --target main --latest \
-	    --title "IOS IPA Install $$V" --notes "IOS IPA Install $$V"; \
+	    --title "IOS IPA Install $$V" "$$@"; \
 	fi; \
 	echo "Published IOS IPA Install $$V to $(RELEASES_GH_REPO)."; \
 	if git rev-parse -q --verify "refs/tags/v$$V" >/dev/null; then \

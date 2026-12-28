@@ -11,6 +11,9 @@ xcuserdata/
 # source of truth; the .xcodeproj is a disposable build artifact.
 IOS IPA Install.xcodeproj/
 
+# Pinned package versions are committed, even if a global gitignore hides them
+!/Package.resolved
+
 # Harness artifacts
 .clearance-*
 

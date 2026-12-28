@@ -4,6 +4,11 @@ options:
   deploymentTarget:
     macOS: "15.0"
   createIntermediateGroups: true
+  # The generated project isn't committed, so its pinned package versions are
+  # kept in the repo root and copied in. Update them with `make update-packages`.
+  postGenCommand: |
+    dir="IOS IPA Install.xcodeproj/project.xcworkspace/xcshareddata/swiftpm"
+    mkdir -p "$dir" && cp Package.resolved "$dir/Package.resolved"
 
 settings:
   base:

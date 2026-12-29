@@ -8,6 +8,9 @@ struct ShellOutputView: View {
 
     let url: URL?
 
+    /// Opens Apple Configurator's page in the App Store app
+    private static let configuratorURL = URL(string: "macappstore://apps.apple.com/app/apple-configurator/id1037126344")!
+
     init(url: URL?, session: InstallSession? = nil) {
         self.url = url
         _session = State(initialValue: session ?? InstallSession())
@@ -39,11 +42,20 @@ struct ShellOutputView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let error = detection.scanError {
+        if case ProcessError.cfgutilNotFound? = detection.scanError {
+            ContentUnavailableView {
+                Label("Apple Configurator Needed", systemImage: "arrow.down.app")
+            } description: {
+                Text(ProcessError.cfgutilNotFound.localizedDescription)
+            } actions: {
+                Link("Get Apple Configurator", destination: Self.configuratorURL)
+                    .buttonStyle(.borderedProminent)
+            }
+        } else if let error = detection.scanError {
             ContentUnavailableView(
                 "Couldn't Look for Devices",
                 systemImage: "exclamationmark.triangle",
-                description: Text(error)
+                description: Text(error.localizedDescription)
             )
         } else if !detection.connectedDevices.isEmpty {
             deviceList

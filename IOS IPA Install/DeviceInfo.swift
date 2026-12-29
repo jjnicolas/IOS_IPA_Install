@@ -1,6 +1,14 @@
 import Foundation
 import SwiftUI
 
+enum ECID {
+    /// The ECID without surrounding whitespace, or nil if it isn't valid.
+    static func normalized(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.wholeMatch(of: /0x[0-9A-Fa-f]{13,16}/) == nil ? nil : trimmed
+    }
+}
+
 struct DeviceInfo: Identifiable, Codable, Equatable {
     let id: UUID
     /// User's custom name; empty when none is set (see `displayName`)
@@ -73,13 +81,17 @@ class DeviceStorageManager {
     func loadDevices() {
         if let data = defaults.data(forKey: storageKey),
            let decoded = try? JSONDecoder().decode([DeviceInfo].self, from: data) {
-            devices = decoded
+            // Earlier versions saved ECIDs exactly as typed, including stray spaces
+            devices = decoded.map { device in
+                var device = device
+                device.ecid = ECID.normalized(device.ecid) ?? device.ecid
+                return device
+            }
         } else {
             // Migration: Check if old single ECID exists
             if let oldECID = defaults.string(forKey: "Phone_ECID"),
-               !oldECID.isEmpty,
-               isValidECID(oldECID) {
-                devices = [DeviceInfo(name: "My iPhone", ecid: oldECID)]
+               let ecid = ECID.normalized(oldECID) {
+                devices = [DeviceInfo(name: "My iPhone", ecid: ecid)]
                 saveDevices()
             }
         }
@@ -91,16 +103,38 @@ class DeviceStorageManager {
         }
     }
 
+    /// Why `text` can't be used as a device's ECID, or nil if it can.
+    /// - Parameter device: the device being edited, which may keep its own ECID
+    func ecidProblem(_ text: String, editing device: DeviceInfo? = nil) -> String? {
+        if let device, device.ecid.lowercased() == text.lowercased() {
+            return nil
+        }
+        guard let ecid = ECID.normalized(text) else {
+            return "Enter 0x followed by 13 to 16 digits or letters A–F."
+        }
+        if let existing = findDevice(byECID: ecid), existing.id != device?.id {
+            return "“\(existing.displayName)” already has this ECID."
+        }
+        return nil
+    }
+
+    /// Does nothing if the ECID is invalid or already in the list (see `ecidProblem`).
     func addDevice(_ device: DeviceInfo) {
+        guard ecidProblem(device.ecid) == nil, let ecid = ECID.normalized(device.ecid) else { return }
+        var device = device
+        device.ecid = ecid
         devices.append(device)
         saveDevices()
     }
 
+    /// Does nothing if the ECID was changed to one that can't be used (see `ecidProblem`).
     func updateDevice(_ device: DeviceInfo) {
-        if let index = devices.firstIndex(where: { $0.id == device.id }) {
-            devices[index] = device
-            saveDevices()
-        }
+        guard let index = devices.firstIndex(where: { $0.id == device.id }),
+              ecidProblem(device.ecid, editing: devices[index]) == nil else { return }
+        var device = device
+        device.ecid = ECID.normalized(device.ecid) ?? device.ecid
+        devices[index] = device
+        saveDevices()
     }
 
     func deleteDevice(_ device: DeviceInfo) {
@@ -155,11 +189,5 @@ class DeviceStorageManager {
     @discardableResult
     func saveOrUpdateDevices(_ detectedDevices: [DeviceInfo]) -> [DeviceInfo] {
         detectedDevices.map { saveOrUpdateDevice($0) }
-    }
-
-    private func isValidECID(_ ecid: String) -> Bool {
-        let trimmed = ecid.trimmingCharacters(in: .whitespacesAndNewlines)
-        let pattern = "^0x[0-9A-Fa-f]{13,16}$"
-        return trimmed.range(of: pattern, options: .regularExpression) != nil
     }
 }

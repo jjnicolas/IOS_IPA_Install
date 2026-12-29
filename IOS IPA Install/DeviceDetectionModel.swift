@@ -31,7 +31,7 @@ struct ConnectedDevice: Identifiable {
 class DeviceDetectionModel {
     var connectedDevices: [ConnectedDevice] = []
     var isScanning: Bool = false
-    var scanError: String?
+    var scanError: (any Error)?
     /// True once a scan has finished, whether or not it succeeded
     private(set) var hasScanned = false
 
@@ -45,9 +45,11 @@ class DeviceDetectionModel {
     ]
 
     private let cfgutilPaths: [String]
+    private let scanTimeout: TimeInterval
 
-    init(cfgutilPaths: [String] = defaultCfgutilPaths) {
+    init(cfgutilPaths: [String] = defaultCfgutilPaths, scanTimeout: TimeInterval = 30) {
         self.cfgutilPaths = cfgutilPaths
+        self.scanTimeout = scanTimeout
     }
 
     func scanForDevices(deviceManager: DeviceStorageManager) async {
@@ -87,7 +89,7 @@ class DeviceDetectionModel {
 
         } catch {
             await MainActor.run {
-                scanError = error.localizedDescription
+                scanError = error
                 connectedDevices = []
                 hasScanned = true
                 isScanning = false
@@ -118,21 +120,9 @@ class DeviceDetectionModel {
     /// Get connected devices with full metadata from cfgutil JSON output
     /// Falls back to legacy text parsing if JSON is not supported
     private func getConnectedDevices(cfgutilPath: String) async throws -> [DeviceInfo] {
-        let task = Foundation.Process()
-        task.executableURL = URL(fileURLWithPath: cfgutilPath)
-        task.arguments = ["--format", "JSON", "list"]
+        let jsonData = try await runCfgutil(cfgutilPath, arguments: ["--format", "JSON", "list"])
 
-        let outputPipe = Pipe()
-        task.standardOutput = outputPipe
-        task.standardError = Pipe()
-
-        try task.run()
-        task.waitUntilExit()
-
-        let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        let outputString = String(data: outputData, encoding: .utf8) ?? ""
-
-        guard !outputString.isEmpty, let jsonData = outputString.data(using: .utf8) else {
+        guard !jsonData.isEmpty else {
             logger.warning("cfgutil JSON output empty, falling back to legacy parsing")
             return try await getConnectedDevicesLegacy(cfgutilPath: cfgutilPath)
         }
@@ -159,21 +149,7 @@ class DeviceDetectionModel {
 
     /// Legacy fallback for older cfgutil versions without JSON support
     private func getConnectedDevicesLegacy(cfgutilPath: String) async throws -> [DeviceInfo] {
-        let task = Foundation.Process()
-        task.executableURL = URL(fileURLWithPath: cfgutilPath)
-        task.arguments = ["list"]
-
-        let outputPipe = Pipe()
-        task.standardOutput = outputPipe
-
-        do {
-            try task.run()
-            task.waitUntilExit()
-        } catch {
-            throw ProcessError.deviceNotFound
-        }
-
-        let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
+        let outputData = try await runCfgutil(cfgutilPath, arguments: ["list"])
         let outputString = String(data: outputData, encoding: .utf8) ?? ""
         let outputLines = outputString.split(separator: "\n").map(String.init)
         let ecids = parseECIDsFromOutput(outputLines)
@@ -185,6 +161,41 @@ class DeviceDetectionModel {
                 lastSeen: Date()
             )
         }
+    }
+
+    /// Runs cfgutil and returns what it printed.
+    /// Throws `ProcessError.scanTimedOut`, and stops cfgutil, if it takes longer than `scanTimeout`.
+    private func runCfgutil(_ path: String, arguments: [String]) async throws -> Data {
+        // A file rather than a pipe: reading a pipe could block on a stuck process
+        let outputURL = FileManager.default.temporaryDirectory.appending(path: "cfgutil-\(UUID().uuidString)")
+        try Data().write(to: outputURL)
+        defer { try? FileManager.default.removeItem(at: outputURL) }
+        let outputHandle = try FileHandle(forWritingTo: outputURL)
+        defer { try? outputHandle.close() }
+
+        let task = Foundation.Process()
+        task.executableURL = URL(fileURLWithPath: path)
+        task.arguments = arguments
+        task.standardOutput = outputHandle
+        task.standardError = FileHandle.nullDevice
+
+        // Whichever comes first: true when cfgutil exits, false when time is up
+        let (results, result) = AsyncStream.makeStream(of: Bool.self)
+        task.terminationHandler = { _ in result.yield(true) }
+        try task.run()
+        DispatchQueue.global().asyncAfter(deadline: .now() + scanTimeout) { result.yield(false) }
+
+        // In its own task, so a scan that has started finishes even if the caller is cancelled
+        let exited = await Task { await results.first { _ in true } }.value ?? false
+        guard exited else {
+            logger.error("cfgutil did not finish within \(self.scanTimeout) seconds")
+            task.terminate()
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+                if task.isRunning { kill(task.processIdentifier, SIGKILL) }
+            }
+            throw ProcessError.scanTimedOut
+        }
+        return try Data(contentsOf: outputURL)
     }
 
     private func parseECIDsFromOutput(_ lines: [String]) -> [String] {

@@ -127,6 +127,104 @@ struct DeviceNameTests {
     }
 }
 
+@Suite("ECIDs added by hand")
+struct ManualECIDTests {
+    @Test("Surrounding spaces are removed when adding and editing")
+    func trims() throws {
+        let fixture = try Fixture()
+        let manager = DeviceStorageManager(defaults: fixture.defaults)
+
+        manager.addDevice(DeviceInfo(name: "Test", ecid: "  \(testECID)\n"))
+        #expect(manager.devices.map(\.ecid) == [testECID])
+
+        var edited = try #require(manager.devices.first)
+        edited.ecid = " 0xAAAAAAAAAAAAAA "
+        manager.updateDevice(edited)
+        #expect(manager.devices.map(\.ecid) == ["0xAAAAAAAAAAAAAA"])
+    }
+
+    @Test("Spaces saved by earlier versions are removed on load")
+    func trimsSaved() throws {
+        let fixture = try Fixture()
+        let old = [DeviceInfo(name: "Test", ecid: " \(testECID) ")]
+        fixture.defaults.set(try JSONEncoder().encode(old), forKey: "SavedDevices")
+
+        #expect(DeviceStorageManager(defaults: fixture.defaults).devices.map(\.ecid) == [testECID])
+    }
+
+    @Test("Invalid and duplicate ECIDs are rejected", arguments: [
+        "", "1234567890ABCD", "0x123", "0x1234567890ABCG", testECID, " \(testECID.lowercased()) "
+    ])
+    func rejects(ecid: String) throws {
+        let fixture = try Fixture()
+        let manager = DeviceStorageManager(defaults: fixture.defaults)
+        let other = DeviceInfo(name: "Other", ecid: "0xAAAAAAAAAAAAAA")
+        manager.addDevice(DeviceInfo(name: "First", ecid: testECID))
+        manager.addDevice(other)
+
+        #expect(manager.ecidProblem(ecid) != nil)
+        manager.addDevice(DeviceInfo(name: "New", ecid: ecid))
+        var edited = other
+        edited.ecid = ecid
+        manager.updateDevice(edited)
+
+        #expect(manager.devices.map(\.ecid) == [testECID, other.ecid])
+    }
+
+    @Test("A device can be renamed without changing its ECID", arguments: [
+        testECID, "0x123" // detected devices are saved whatever their ECID looks like
+    ])
+    func renames(ecid: String) throws {
+        let fixture = try Fixture()
+        let manager = DeviceStorageManager(defaults: fixture.defaults)
+        var device = manager.saveOrUpdateDevice(DeviceInfo(name: "Old", ecid: ecid))
+
+        #expect(manager.ecidProblem(ecid, editing: device) == nil)
+        device.name = "New"
+        manager.updateDevice(device)
+
+        #expect(manager.devices.map(\.name) == ["New"])
+    }
+}
+
+@Suite("Scan errors")
+struct ScanErrorTests {
+    @Test("A stuck cfgutil is stopped and reported", .timeLimit(.minutes(1)))
+    func timeout() async throws {
+        // Ignores the polite request to stop, so it has to be killed
+        let fixture = try Fixture(script: #"trap '' TERM; echo $$ > "$(dirname "$0")/pid"; while :; do sleep 0.2; done"#)
+        let model = DeviceDetectionModel(cfgutilPaths: [fixture.cfgutil.path], scanTimeout: 1)
+        let start = ContinuousClock.now
+
+        await model.scanForDevices(deviceManager: DeviceStorageManager(defaults: fixture.defaults))
+
+        #expect(ContinuousClock.now - start < .seconds(20))
+        guard case ProcessError.scanTimedOut? = model.scanError else {
+            Issue.record("Unexpected result: \(String(describing: model.scanError))")
+            return
+        }
+        #expect(!model.isScanning)
+        let text = try String(contentsOf: fixture.directory.appending(path: "pid"), encoding: .utf8)
+        let pid = try #require(pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+        while kill(pid, 0) == 0 {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    @Test("A missing cfgutil is reported as such")
+    func missing() async throws {
+        let fixture = try Fixture()
+        let model = DeviceDetectionModel(cfgutilPaths: ["/nonexistent/cfgutil"])
+
+        await model.scanForDevices(deviceManager: DeviceStorageManager(defaults: fixture.defaults))
+
+        guard case ProcessError.cfgutilNotFound? = model.scanError else {
+            Issue.record("Unexpected result: \(String(describing: model.scanError))")
+            return
+        }
+    }
+}
+
 @Suite("Shared device store")
 struct SharedDeviceStoreTests {
     @Test("A rescan keeps renames and deletions made since the last scan")

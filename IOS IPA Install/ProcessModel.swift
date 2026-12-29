@@ -10,6 +10,7 @@ enum ProcessError: LocalizedError {
     case cfgutilNotFound
     case invalidIPAFile
     case deviceNotFound
+    case scanTimedOut
     case installationFailed(String)
     
     var errorDescription: String? {
@@ -17,11 +18,13 @@ enum ProcessError: LocalizedError {
         case .invalidECID(let ecid):
             return "Invalid ECID format: \(ecid). Expected format: 0x[16 hex digits]"
         case .cfgutilNotFound:
-            return "cfgutil not found. Please install Apple Configurator 2 or ensure cfgutil is in PATH"
+            return "This app needs the cfgutil tool from Apple Configurator. Install Apple Configurator in your Applications folder, then click Rescan."
         case .invalidIPAFile:
             return "Invalid or corrupted IPA file"
         case .deviceNotFound:
             return "Device not found or not connected"
+        case .scanTimedOut:
+            return "Apple Configurator's cfgutil tool stopped responding. Unplug your devices, plug them back in, then click Rescan."
         case .installationFailed(let reason):
             return "Installation failed: \(reason)"
         }
@@ -95,7 +98,7 @@ class ProcessModel {
     }
 
     private func validateInputs(url: URL, ecid: String) throws {
-        guard isValidECID(ecid) else {
+        guard ECID.normalized(ecid) != nil else {
             throw ProcessError.invalidECID(ecid)
         }
         
@@ -106,12 +109,6 @@ class ProcessModel {
         guard url.pathExtension.lowercased() == "ipa" else {
             throw ProcessError.invalidIPAFile
         }
-    }
-    
-    private func isValidECID(_ ecid: String) -> Bool {
-        let trimmed = ecid.trimmingCharacters(in: .whitespacesAndNewlines)
-        let pattern = "^0x[0-9A-Fa-f]{13,16}$"
-        return trimmed.range(of: pattern, options: .regularExpression) != nil
     }
     
     private func findCfgutil() throws -> String {

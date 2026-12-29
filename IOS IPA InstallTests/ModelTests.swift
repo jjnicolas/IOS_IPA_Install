@@ -300,6 +300,26 @@ struct InstallSessionTests {
         #expect(session.installation(for: good)?.installationSucceeded == true)
         #expect(session.installation(for: bad)?.lastError != nil)
     }
+
+    @Test("An install can't start during a scan, which could hide it", .timeLimit(.minutes(1)))
+    func noInstallDuringScan() async throws {
+        // Scans wait for the file "go"; installs finish at once
+        let fixture = try Fixture(script: #"case "$*" in *install-app*) exit 0;; esac; while [ ! -f "$(dirname "$0")/go" ]; do sleep 0.05; done"#)
+        let session = InstallSession(cfgutilPaths: [fixture.cfgutil.path])
+        let manager = DeviceStorageManager(defaults: fixture.defaults)
+
+        async let scan: Void = session.detection.scanForDevices(deviceManager: manager)
+        while !session.detection.isScanning {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        await session.install(fixture.ipa, on: device)
+        #expect(session.installation(for: device) == nil)
+
+        try Data().write(to: fixture.directory.appending(path: "go"))
+        await scan
+        await session.install(fixture.ipa, on: device)
+        #expect(session.installation(for: device)?.installationSucceeded == true)
+    }
 }
 
 @Suite("Automatic detection", .timeLimit(.minutes(1)))

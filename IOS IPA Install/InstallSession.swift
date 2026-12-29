@@ -24,8 +24,10 @@ final class InstallSession {
         installs[key(device)]
     }
 
-    /// Installs, or reinstalls, on one device. Does nothing if that device is already busy.
+    /// Installs, or reinstalls, on one device. Does nothing if that device is already busy,
+    /// or during a scan: a scan that fails or times out would remove the row, and with it Cancel.
     func install(_ url: URL, on device: DeviceInfo) async {
+        guard !detection.isScanning else { return }
         let model = installs[key(device)] ?? ProcessModel(cfgutilPaths: cfgutilPaths)
         guard !model.isProcessing else { return }
         installs[key(device)] = model

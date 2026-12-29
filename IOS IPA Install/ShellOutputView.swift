@@ -78,6 +78,7 @@ struct ShellOutputView: View {
                 DeviceInstallRow(
                     device: device,
                     installation: session.installation(for: device),
+                    canInstall: !detection.isScanning,
                     onInstall: { install(on: device) }
                 )
             }

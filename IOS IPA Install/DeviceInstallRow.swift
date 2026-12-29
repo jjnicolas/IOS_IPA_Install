@@ -4,6 +4,8 @@ import SwiftUI
 struct DeviceInstallRow: View {
     let device: DeviceInfo
     let installation: ProcessModel?
+    /// False while a scan is running
+    let canInstall: Bool
     let onInstall: () -> Void
 
     @State private var isLogExpanded = false
@@ -80,12 +82,15 @@ struct DeviceInstallRow: View {
             Label("Failed", systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
             Button("Retry", action: onInstall)
+                .disabled(!canInstall)
         } else if installation?.installationSucceeded == true {
             Label("Installed", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(.green)
             Button("Reinstall", action: onInstall)
+                .disabled(!canInstall)
         } else {
             Button("Install", action: onInstall)
+                .disabled(!canInstall)
         }
     }
 }
@@ -121,6 +126,7 @@ private func copyToPasteboard(_ text: String) {
     DeviceInstallRow(
         device: DeviceInfo(name: "Test iPhone", ecid: "0x1234567890ABCD", deviceType: "iPhone16,1"),
         installation: nil,
+        canInstall: true,
         onInstall: {}
     )
     .padding()

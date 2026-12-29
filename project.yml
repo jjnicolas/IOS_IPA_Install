@@ -57,8 +57,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.jn.IOS-IPA-Install
-        MARKETING_VERSION: "1.2.0"
-        CURRENT_PROJECT_VERSION: "6"
+        MARKETING_VERSION: "1.2.1"
+        CURRENT_PROJECT_VERSION: "7"
         INFOPLIST_FILE: "IOS IPA Install/Info.plist"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_NSHumanReadableCopyright: ""

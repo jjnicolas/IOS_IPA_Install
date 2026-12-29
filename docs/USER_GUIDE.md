@@ -35,8 +35,11 @@ You can also add a device by hand before connecting it. This needs its ECID, a n
 - Try another cable or USB port. Some cables only charge.
 - Check that the device shows up in Finder or Apple Configurator.
 
-**"cfgutil not found"**
-- Install Apple Configurator in your Applications folder, then click **Rescan**.
+**"Apple Configurator Needed"**
+- Click **Get Apple Configurator** to open it in the App Store. Install it in your Applications folder, then click **Rescan**.
+
+**"cfgutil tool stopped responding"**
+- A scan stops after 30 seconds without an answer. Unplug your devices, plug them back in, then click **Rescan**.
 
 **An install fails**
 

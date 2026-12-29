@@ -121,7 +121,10 @@ struct AddDeviceSheet: View {
 
     @State private var deviceName = ""
     @State private var deviceECID = ""
-    @State private var isValidECID = false
+
+    private var ecidProblem: String? {
+        deviceManager.ecidProblem(deviceECID)
+    }
 
     var body: some View {
         VStack(spacing: 20) {
@@ -136,21 +139,19 @@ struct AddDeviceSheet: View {
             }
 
             Form {
-                TextField("Device Name (e.g., My iPhone)", text: $deviceName)
+                TextField("Device Name", text: $deviceName, prompt: Text("My iPhone"))
                     .textFieldStyle(.roundedBorder)
 
-                TextField("ECID (e.g., 0x1234567890ABCDEF)", text: $deviceECID)
+                TextField("ECID", text: $deviceECID, prompt: Text("0x1234567890ABCD"))
                     .textFieldStyle(.roundedBorder)
                     .font(.system(.body, design: .monospaced))
-                    .onChange(of: deviceECID) { _, newValue in
-                        validateECID(newValue)
-                    }
 
-                if !deviceECID.isEmpty && !isValidECID {
+                if !deviceECID.isEmpty, let ecidProblem {
                     HStack {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundColor(.orange)
-                        Text("Invalid ECID format")
+                        Text(ecidProblem)
+                            .fixedSize(horizontal: false, vertical: true)
                             .font(.caption)
                             .foregroundColor(.orange)
                     }
@@ -172,18 +173,12 @@ struct AddDeviceSheet: View {
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(deviceName.isEmpty || !isValidECID)
+                .disabled(deviceName.isEmpty || ecidProblem != nil)
                 .buttonStyle(.borderedProminent)
             }
         }
         .padding(24)
         .frame(width: 450)
-    }
-
-    private func validateECID(_ value: String) {
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        let pattern = "^0x[0-9A-Fa-f]{13,16}$"
-        isValidECID = trimmed.range(of: pattern, options: .regularExpression) != nil
     }
 }
 
@@ -194,7 +189,10 @@ struct EditDeviceSheet: View {
 
     @State private var deviceName = ""
     @State private var deviceECID = ""
-    @State private var isValidECID = true
+
+    private var ecidProblem: String? {
+        deviceManager.ecidProblem(deviceECID, editing: device)
+    }
 
     private var isAutoDetected: Bool {
         device.udid != nil
@@ -269,15 +267,13 @@ struct EditDeviceSheet: View {
                         TextField("ECID", text: $deviceECID)
                             .textFieldStyle(.roundedBorder)
                             .font(.system(.body, design: .monospaced))
-                            .onChange(of: deviceECID) { _, newValue in
-                                validateECID(newValue)
-                            }
 
-                        if !deviceECID.isEmpty && !isValidECID {
+                        if !deviceECID.isEmpty, let ecidProblem {
                             HStack {
                                 Image(systemName: "exclamationmark.triangle.fill")
                                     .foregroundColor(.orange)
-                                Text("Invalid ECID format")
+                                Text(ecidProblem)
+                                    .fixedSize(horizontal: false, vertical: true)
                                     .font(.caption)
                                     .foregroundColor(.orange)
                             }
@@ -305,7 +301,7 @@ struct EditDeviceSheet: View {
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(isAutoDetected ? false : (!isValidECID || deviceECID.isEmpty))
+                .disabled(!isAutoDetected && ecidProblem != nil)
                 .buttonStyle(.borderedProminent)
             }
         }
@@ -315,12 +311,6 @@ struct EditDeviceSheet: View {
             deviceName = device.name
             deviceECID = device.ecid
         }
-    }
-
-    private func validateECID(_ value: String) {
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        let pattern = "^0x[0-9A-Fa-f]{13,16}$"
-        isValidECID = trimmed.range(of: pattern, options: .regularExpression) != nil
     }
 }
 
